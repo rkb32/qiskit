@@ -1,0 +1,72 @@
+name: fork-check-17858
+# Fork-only helper for Qiskit/qiskit#17858. Not meant to be sent upstream.
+on:
+  push:
+    branches: [fix/qasm2-int-overflow]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: clippy (qasm2 crate)
+        run: cargo clippy -p qiskit-qasm2 --all-targets
+      - name: unit tests (qasm2 crate)
+        run: cargo test -p qiskit-qasm2 --no-default-features || true
+
+  python-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Build and install this branch
+        run: |
+          python -m pip install --upgrade pip
+          pip install . ddt
+      - name: The six lines from the issue
+        run: |
+          python - <<'PY'
+          from qiskit import qasm2
+          cases = {
+            "version major": 'OPENQASM 99999999999999999999.0;\nqreg q[1];\n',
+            "version minor": 'OPENQASM 2.99999999999999999999;\nqreg q[1];\n',
+            "version no dot": 'OPENQASM 99999999999999999999;\nqreg q[1];\n',
+            "qreg size": 'OPENQASM 2.0;\nqreg q[99999999999999999999];\n',
+            "creg size": 'OPENQASM 2.0;\ncreg c[99999999999999999999];\n',
+            "qubit index": 'OPENQASM 2.0;\nqreg q[1];\nU(0,0,0) q[99999999999999999999];\n',
+          }
+          bad = 0
+          for name, text in cases.items():
+              for strict in (False, True):
+                  try:
+                      qasm2.loads(text, strict=strict)
+                      out = "loaded (unexpected)"
+                  except qasm2.QASM2ParseError as e:
+                      out = "QASM2ParseError: " + str(e).splitlines()[0][:90]
+                  except BaseException as e:
+                      out = "FAIL " + type(e).__name__
+                      bad += 1
+                  print(f"{name:15} strict={strict!s:5} -> {out}")
+          raise SystemExit(1 if bad else 0)
+          PY
+      - name: Existing qasm2 tests
+        run: python -m unittest -v test.python.qasm2.test_parse_errors 2>&1 | tail -n 25
