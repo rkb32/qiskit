@@ -1,0 +1,45 @@
+# Fork-only experiment (not for upstream): does a parser panic abort a C caller of qk_openqasm2_load_buffer?
+name: fork-abort-test
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/qasm2-int-overflow]
+    paths: [".github/workflows/fork-abort-test.yml"]
+permissions:
+  contents: read
+jobs:
+  abort-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build C library (dev profile)
+        run: cargo rustc -p qiskit-cext --crate-type cdylib --profile dev
+      - name: Write C driver
+        run: |
+          cat > drv.c <<'CEOF'
+          #include <stdio.h>
+          #include <stdlib.h>
+          typedef struct QkCircuit QkCircuit;
+          extern int qk_openqasm2_load_buffer(const char *program, const void *options, QkCircuit **circuit, char **error);
+          int main(int argc, char **argv) {
+              QkCircuit *qc = NULL; char *err = NULL;
+              int code = qk_openqasm2_load_buffer(argv[1], NULL, &qc, &err);
+              printf("returned code=%d error=%s\n", code, err ? err : "(none)");
+              return 0;
+          }
+          CEOF
+          gcc -o drv drv.c -Ltarget/debug -lqiskit_cext -Wl,-rpath,"$PWD/target/debug"
+      - name: Run cases
+        run: |
+          N=99999999999999999999
+          run() { echo "--- $1"; out=$(./drv "$2" 2>&1); rc=$?; echo "$out" | tail -3 | cut -c1-200; echo "exit=$rc"; }
+          run control        $'OPENQASM 2.0;\nqreg q[2];'
+          run version_major  "OPENQASM $N.0;"
+          run version_minor  "OPENQASM 2.$N;"
+          run version_nodot  "OPENQASM $N;"
+          run qreg_size      $'OPENQASM 2.0;\nqreg q['$N'];'
+          run creg_size      $'OPENQASM 2.0;\ncreg c['$N'];'
+          run qubit_index    $'OPENQASM 2.0;\nqreg q[2];\nU(0,0,0) q['$N'];'
+          echo "exit 134 = SIGABRT (process aborted); 0 = returned an error cleanly"
