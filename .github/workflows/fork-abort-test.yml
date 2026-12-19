@@ -34,7 +34,7 @@ jobs:
       - name: Run cases
         run: |
           N=99999999999999999999
-          run() { echo "--- $1"; out=$(./drv "$2" 2>&1); rc=$?; echo "$out" | tail -3 | cut -c1-200; echo "exit=$rc"; }
+          run() { echo "--- $1"; out=$(./drv "$2" 2>&1) && rc=0 || rc=$?; echo "$out" | tail -5 | cut -c1-200; name=""; [ $rc -eq 134 ] && name=SIGABRT; [ $rc -eq 139 ] && name=SIGSEGV; echo "exit=$rc $name"; }
           run control        $'OPENQASM 2.0;\nqreg q[2];'
           run version_major  "OPENQASM $N.0;"
           run version_minor  "OPENQASM 2.$N;"
