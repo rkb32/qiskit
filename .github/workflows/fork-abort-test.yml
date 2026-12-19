@@ -13,6 +13,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: Qiskit/qiskit
+          ref: main
+      - name: Show commit under test
+        run: git log -1 --format='commit %H %cd'
       - uses: dtolnay/rust-toolchain@stable
       - name: Build C library (dev profile)
         run: cargo rustc -p qiskit-cext --crate-type cdylib --profile dev
